@@ -3869,6 +3869,32 @@ testGenerateErrorMultipleCmds([
   messageId: 'a'
 }, {})
 
+// Packet Identifiers are two bytes; 65536 used to produce a truncated packet instead of an error.
+testGenerateErrorMultipleCmds([
+  'publish',
+  'puback',
+  'pubrec',
+  'pubrel',
+  'subscribe',
+  'suback',
+  'unsubscribe',
+  'unsuback'
+], 'Invalid messageId', {
+  qos: 1, // required for publish
+  topic: 'test', // required for publish
+  subscriptions: [{ topic: 'test', qos: 0 }], // required for subscribe
+  unsubscriptions: ['test'], // required for unsubscribe
+  granted: [0], // required for suback
+  messageId: 65536
+}, {})
+
+testWriteToStreamError('Invalid messageId', {
+  cmd: 'publish',
+  topic: 'test',
+  qos: 1,
+  messageId: 65536
+})
+
 const minimalV5Packets = [
   { cmd: 'connect', protocolVersion: 5, clientId: 'empty', clean: true },
   { cmd: 'connack', sessionPresent: false, reasonCode: 0 },
