@@ -769,7 +769,11 @@ class Parser extends EventEmitter {
         }
         continue
       }
-      if (result[name]) {
+      // `!== undefined`, not truthiness: a repeat whose first value is falsy
+      // (Maximum QoS 0, Retain Available false, Server Keep Alive 0, an empty
+      // string) must still become an array, or the first value is silently
+      // overwritten and the repeat is invisible to the application.
+      if (result[name] !== undefined) {
         if (Array.isArray(result[name])) {
           result[name].push(value)
         } else {
