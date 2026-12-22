@@ -4116,6 +4116,56 @@ for (const propName of ['unknownProperty', 'topicAlias']) {
   testGenerateError(`Invalid property ${propName}: empty array`, fixture, { protocolVersion: 5 })
 }
 
+// Every UTF-8 string field MUST NOT include U+0000 [MQTT-1.5.3-2], in MQTT 5 [MQTT-1.5.4-2].
+for (const [name, expected, fixture] of [
+  ['protocolId', 'Invalid protocolId', { cmd: 'connect', protocolId: 'MQ\0T' }],
+  ['Buffer protocolId', 'Invalid protocolId', { cmd: 'connect', protocolId: Buffer.from('MQ\0T') }],
+  ['clientId', 'Invalid clientId', { cmd: 'connect', clientId: 'a\0b' }],
+  ['Buffer clientId', 'Invalid clientId', { cmd: 'connect', clientId: Buffer.from('a\0b') }],
+  ['will topic', 'Invalid will topic', { cmd: 'connect', will: { topic: 'a\0b' } }],
+  ['username', 'Invalid username', { cmd: 'connect', username: 'a\0b' }],
+  ['Buffer username', 'Invalid username', { cmd: 'connect', username: Buffer.from('a\0b') }],
+  ['will property', 'Invalid contentType: a\0b', { cmd: 'connect', protocolVersion: 5, will: { topic: 't', properties: { contentType: 'a\0b' } } }],
+  ['publish topic', 'Invalid topic', { cmd: 'publish', topic: 'a\0b' }],
+  ['Buffer publish topic', 'Invalid topic', { cmd: 'publish', topic: Buffer.from('a\0b') }],
+  ['subscribe topic filter', 'Invalid subscriptions - invalid topic', { cmd: 'subscribe', messageId: 1, subscriptions: [{ topic: 'a\0b', qos: 0 }] }],
+  ['unsubscribe topic filter', 'Invalid unsubscriptions', { cmd: 'unsubscribe', messageId: 1, unsubscriptions: ['a\0b'] }],
+  ['string property', 'Invalid reasonString: a\0b', { cmd: 'disconnect', reasonCode: 0, properties: { reasonString: 'a\0b' } }],
+  ...[{ 'a\0b': 'v' }, { k: 'a\0b' }, { k: ['v', 'a\0b'] }].map(userProperties => [
+    `userProperties ${JSON.stringify(userProperties)}`,
+    'Invalid userProperties: null character (U+0000) not allowed',
+    { cmd: 'publish', topic: 't', properties: { userProperties } }
+  ])
+]) {
+  testWriteToStreamError(`U+0000 in ${name}`, fixture, { protocolVersion: 5 })
+  testGenerateError(expected, fixture, { protocolVersion: 5 }, `U+0000 in ${name} error`)
+}
+
+test('binary fields may contain 0x00', t => {
+  const binary = Buffer.from([0x61, 0x00, 0x62])
+  const parser = mqtt.parser({ protocolVersion: 5 })
+  const packets = []
+  parser.on('error', err => t.fail(err.message))
+  parser.on('packet', p => packets.push(p))
+  parser.parse(mqtt.generate({
+    cmd: 'connect',
+    protocolVersion: 5,
+    clientId: 'c',
+    username: 'u',
+    password: binary,
+    will: { topic: 't', payload: binary, properties: { correlationData: binary } },
+    properties: { authenticationMethod: 'm', authenticationData: binary }
+  }))
+  parser.parse(mqtt.generate({ cmd: 'publish', topic: 't', payload: 'a\0b' }, { protocolVersion: 5 }))
+  const [connect, publish] = packets
+  t.deepEqual(connect.password, binary, 'password')
+  t.deepEqual(connect.will.payload, binary, 'will payload')
+  t.deepEqual(connect.will.properties.correlationData, binary, 'correlationData')
+  t.deepEqual(connect.properties.authenticationData, binary, 'authenticationData')
+  t.deepEqual(publish.payload, binary, 'payload')
+  t.end()
+})
+
 const unprintableMap = new Map()
 unprintableMap[Symbol.toPrimitive] = () => { throw new Error('must not coerce rejected input') }
 for (const [name, userProperties] of [

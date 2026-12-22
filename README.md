@@ -99,7 +99,8 @@ API
 
 Generates a `Buffer` containing an MQTT packet.
 The object must be one of the ones specified by the [packets](#packets)
-section. Throws an `Error` if a packet cannot be generated.
+section. Throws an `Error` if a packet cannot be generated, for example when a
+string field contains a null character (U+0000).
 
 For MQTT 5, `userProperties` accepts a plain object from the current JavaScript
 realm (`{}`) or an object created with `Object.create(null)`. Empty objects,
