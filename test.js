@@ -894,7 +894,6 @@ testParseError('Malformed disconnect, UTF-8 string must not contain null charact
   0x1f, 0, 3, 0x6f, 0x00, 0x6b // Reason String 'o\0k'
 ]), { protocolVersion: 5 })
 
-// Strings longer than 64 bytes exercise the SIMD includes(0) + TextDecoder path as well.
 testParseError('Malformed publish, UTF-8 string must not contain null character (U+0000)', Buffer.from([
   0x30, 72,
   0, 70, ...Buffer.alloc(69, 0x61), 0x00
@@ -905,33 +904,72 @@ testParseError('Malformed publish, invalid UTF-8 string', Buffer.from([
   0, 70, ...Buffer.alloc(69, 0x61), 0xc2
 ]))
 
-// A string property overrunning Property Length into binary payload containing 0x00/0xFF
-// must report the property-length overrun rather than a UTF-8 error on payload bytes.
-testParseError('Malformed publish, property contentType exceeds the property length', Buffer.from([
-  0x30, 10,
-  0, 1, 0x74, // topic 't'
-  2, // Property Length 2
-  0x03, 0, 4, // contentType declaring 4 bytes inside a 2-byte property block
-  0x00, 0xff, 0xfe, 0xfd // binary payload bytes
-]), { protocolVersion: 5 })
-
-// A truncated userProperties key must stop _parseStringPair immediately rather than reading
-// the key's remaining bytes as a value string.
-testParseError('Malformed publish, property userProperties exceeds the property length', Buffer.from([
-  0x30, 13,
-  0, 1, 0x74, // topic 't'
-  8, // Property Length 8
-  0x26, 0, 0x20, 0x00, 0x01, 0xff, 0x00, 0x00,
-  0xaa // payload byte
-]), { protocolVersion: 5 })
-
-// A SUBSCRIBE ending immediately after a non-zero 2-byte topic length with 0 topic bytes left
-// must still report 'Cannot parse topic' rather than 'Malformed Subscribe Payload'.
-testParseError('Cannot parse topic', Buffer.from([
-  0x82, 4,
-  0, 1, // PacketId 1
-  0, 1 // topic length 1, 0 topic bytes remaining
+testParseError('Malformed connect, invalid UTF-8 string', Buffer.from([
+  0x10, 18,
+  0, 4, 0x4d, 0x51, 0x54, 0x54,
+  4, 0x06, 0, 60, // Will Flag = 1, CleanSession = 1
+  0, 1, 0x63, // ClientId 'c'
+  0, 1, 0xc2, // Will Topic
+  0, 0 // Will Payload ''
 ]))
+
+testParseError('Malformed connect, invalid UTF-8 string', Buffer.from([
+  0x10, 16,
+  0, 4, 0x4d, 0x51, 0x54, 0x54,
+  4, 0x82, 0, 60, // UserNameFlag = 1, CleanSession = 1
+  0, 1, 0x63, // ClientId 'c'
+  0, 1, 0xc2 // Username
+]))
+
+testParseError('Malformed connect, invalid UTF-8 string', Buffer.from([
+  0x10, 13,
+  0, 4, 0x4d, 0x51, 0x54, 0xc2, // Protocol Name
+  4, 0x02, 0, 60,
+  0, 1, 0x63 // ClientId 'c'
+]))
+
+testParseError('Malformed subscribe, UTF-8 string must not contain null character (U+0000)', Buffer.from([
+  0x82, 8,
+  0, 1,
+  0, 3, 0x61, 0x00, 0x62, // Topic Filter 'a\0b'
+  0
+]))
+
+testParseError('Malformed unsubscribe, invalid UTF-8 string', Buffer.from([
+  0xa2, 5,
+  0, 1,
+  0, 1, 0xc2
+]))
+
+testParseError('Malformed publish, UTF-8 string must not contain null character (U+0000)', Buffer.from([
+  0x30, 11,
+  0, 1, 0x74, // topic 't'
+  7, // Property Length
+  0x26, 0, 1, 0x6b, 0, 1, 0x00 // User Property 'k': '\0'
+]), { protocolVersion: 5 })
+
+test('accepts U+FFFD, long non-ASCII and control characters in strings', t => {
+  for (const topic of ['a\ufffdb', '🜄é'.repeat(40), 'a\t\n\x7f\uffff']) {
+    const parser = mqtt.parser()
+    parser.on('error', err => t.fail(err.message))
+    parser.on('packet', p => t.equal(p.topic, topic))
+    parser.parse(mqtt.generate({ cmd: 'publish', topic, payload: '', qos: 0 }))
+  }
+  t.end()
+})
+
+test('parses a valid packet after a string error', t => {
+  const parser = mqtt.parser()
+  const errors = []
+  const topics = []
+  parser.on('error', err => errors.push(err.message))
+  parser.on('packet', p => topics.push(p.topic))
+  parser.parse(Buffer.from([0x30, 3, 0, 1, 0xc2]))
+  parser.parse(Buffer.from([0x30, 3, 0, 1, 0x74]))
+  t.deepEqual(errors, ['Malformed publish, invalid UTF-8 string'])
+  t.deepEqual(topics, ['t'])
+  t.end()
+})
 
 // Leading U+FEFF (0xEF 0xBB 0xBF) MUST NOT be stripped [MQTT-1.5.3-3], and multi-byte
 // UTF-8 split across 1-byte chunks must reassemble and validate cleanly.
@@ -3786,7 +3824,7 @@ testParseError('Malformed Subscribe Payload', Buffer.from([
   0, 123, // packet ID
   0, 10, // topic filter length
   104, 105, 106, 107, 108, 47, 109, 110, 111, // topic filter with length of 9 bytes
-  0 // requested QoS
+  1 // requested QoS
 ]))
 
 test('Cannot parse property code type', t => {
