@@ -993,8 +993,10 @@ function getProperties (stream, properties) {
           stream.destroy(new Error(`Invalid ${name}: expected a plain object`))
           return false
         }
-        if (Object.getOwnPropertyNames(value).some(key =>
-          [].concat(value[key]).some(item => hasNull(key) || hasNull(item.toString())))) {
+        const pairHasNull = (key, item) => hasNull(key) || hasNull(item.toString())
+        if (Object.getOwnPropertyNames(value).some(key => Array.isArray(value[key])
+          ? value[key].some(item => pairHasNull(key, item))
+          : pairHasNull(key, value[key]))) {
           stream.destroy(new Error(`Invalid ${name}: null character (U+0000) not allowed`))
           return false
         }
@@ -1159,7 +1161,7 @@ function byteLength (bufOrString) {
 
 // True when a string, or a Buffer holding one, contains U+0000 [MQTT-1.5.3-2], in MQTT 5 [MQTT-1.5.4-2]
 function hasNull (value) {
-  return value.includes('\0')
+  return value.includes(typeof value === 'string' ? '\0' : 0)
 }
 
 function isStringOrBuffer (field) {
