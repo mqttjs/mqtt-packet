@@ -1560,7 +1560,7 @@ test('the parser stays usable after a packet-boundary error', t => {
     // A DISCONNECT whose property value straddles the boundary
     [0xE0, 0x04, 0x00, 0x02, 0x21, 0x00],
     // A PUBLISH whose topic is not valid UTF-8
-    [0x30, 0x03, 0x00, 0x01, 0xC2]
+    [0x30, 0x04, 0x00, 0x01, 0xC2, 0x00]
   ]
   t.plan(fixtures.length * 4)
   for (const bytes of fixtures) {
