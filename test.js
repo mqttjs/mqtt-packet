@@ -802,6 +802,159 @@ testParseGenerateDefaults('utf-8 clientId with 5.0', {
   clientId: 'Ŧėśt🜄'
 }, { protocol: 5 })
 
+// UTF-8 encoded strings MUST be well-formed UTF-8 (no UTF-16 surrogates, overlong, or truncated sequences) [MQTT-1.5.3-1]
+// and MUST NOT include U+0000 [MQTT-1.5.3-2], while preserving leading U+FEFF [MQTT-1.5.3-3].
+for (const badBytes of [
+  [0xed, 0xa0, 0x80], // UTF-16 lead surrogate U+D800
+  [0xed, 0xbf, 0xbf], // UTF-16 trail surrogate U+DFFF
+  [0xc2], // truncated 2-byte UTF-8 sequence
+  [0xe0, 0xa0], // truncated 3-byte UTF-8 sequence
+  [0xc0, 0x80], // overlong 2-byte encoding
+  [0xf4, 0x90, 0x80, 0x80] // code point above U+10FFFF
+]) {
+  // CONNECT ClientId
+  testParseError('Malformed connect, invalid UTF-8 string', Buffer.from([
+    0x10, 12 + badBytes.length,
+    0, 4, 0x4d, 0x51, 0x54, 0x54,
+    4, 0x02, 0, 60,
+    0, badBytes.length, ...badBytes
+  ]))
+
+  // PUBLISH Topic Name
+  testParseError('Malformed publish, invalid UTF-8 string', Buffer.from([
+    0x30, 2 + badBytes.length,
+    0, badBytes.length, ...badBytes
+  ]))
+
+  // SUBSCRIBE Topic Filter
+  testParseError('Malformed subscribe, invalid UTF-8 string', Buffer.from([
+    0x82, 5 + badBytes.length,
+    0, 1,
+    0, badBytes.length, ...badBytes,
+    0
+  ]))
+
+  // MQTT 5 User Property value (also verifies _parseStringPair emits once)
+  testParseError('Malformed publish, invalid UTF-8 string', Buffer.from([
+    0x30, 10 + badBytes.length,
+    0, 1, 0x74, // topic 't'
+    6 + badBytes.length, // Property Length
+    0x26, 0, 1, 0x6b, 0, badBytes.length, ...badBytes
+  ]), { protocolVersion: 5 })
+}
+
+testParseError('Malformed publish, invalid UTF-8 string', Buffer.from([
+  0x30, 11,
+  0, 1, 0x74, // topic 't'
+  7, // Property Length
+  0x26, 0, 1, 0xc2, 0, 1, 0xc2 // both name and value invalid: must emit once
+]), { protocolVersion: 5 })
+
+// U+0000 MUST be rejected across ClientId, Will Topic, Username, Topic Name, Topic Filter, and MQTT 5 string properties [MQTT-1.5.3-2].
+testParseError('Malformed connect, UTF-8 string must not contain null character (U+0000)', Buffer.from([
+  0x10, 15,
+  0, 4, 0x4d, 0x51, 0x54, 0x54,
+  4, 0x02, 0, 60,
+  0, 3, 0x63, 0x00, 0x31
+]))
+
+testParseError('Malformed connect, UTF-8 string must not contain null character (U+0000)', Buffer.from([
+  0x10, 21,
+  0, 4, 0x4d, 0x51, 0x54, 0x54,
+  4, 0x06, 0, 60, // Will Flag = 1, CleanSession = 1
+  0, 2, 0x63, 0x31, // ClientId 'c1'
+  0, 3, 0x77, 0x00, 0x74, // Will Topic 'w\0t'
+  0, 0 // Will Payload ''
+]))
+
+testParseError('Malformed connect, UTF-8 string must not contain null character (U+0000)', Buffer.from([
+  0x10, 19,
+  0, 4, 0x4d, 0x51, 0x54, 0x54,
+  4, 0x82, 0, 60, // UserNameFlag = 1, CleanSession = 1
+  0, 2, 0x63, 0x31, // ClientId 'c1'
+  0, 3, 0x75, 0x00, 0x31 // Username 'u\01'
+]))
+
+testParseError('Malformed publish, UTF-8 string must not contain null character (U+0000)', Buffer.from([
+  0x32, 9,
+  0, 5, 0x74, 0x00, 0x61, 0x62, 0x63, // Topic 't\0abc'
+  0, 1 // PacketId 1
+]))
+
+testParseError('Malformed unsubscribe, UTF-8 string must not contain null character (U+0000)', Buffer.from([
+  0xa2, 7,
+  0, 1,
+  0, 3, 0x61, 0x00, 0x62
+]))
+
+testParseError('Malformed disconnect, UTF-8 string must not contain null character (U+0000)', Buffer.from([
+  0xe0, 8,
+  0x00,
+  6, // Property Length
+  0x1f, 0, 3, 0x6f, 0x00, 0x6b // Reason String 'o\0k'
+]), { protocolVersion: 5 })
+
+// Strings longer than 64 bytes exercise the SIMD includes(0) + TextDecoder path as well.
+testParseError('Malformed publish, UTF-8 string must not contain null character (U+0000)', Buffer.from([
+  0x30, 72,
+  0, 70, ...Buffer.alloc(69, 0x61), 0x00
+]))
+
+testParseError('Malformed publish, invalid UTF-8 string', Buffer.from([
+  0x30, 72,
+  0, 70, ...Buffer.alloc(69, 0x61), 0xc2
+]))
+
+// A string property overrunning Property Length into binary payload containing 0x00/0xFF
+// must report the property-length overrun rather than a UTF-8 error on payload bytes.
+testParseError('Malformed publish, property contentType exceeds the property length', Buffer.from([
+  0x30, 10,
+  0, 1, 0x74, // topic 't'
+  2, // Property Length 2
+  0x03, 0, 4, // contentType declaring 4 bytes inside a 2-byte property block
+  0x00, 0xff, 0xfe, 0xfd // binary payload bytes
+]), { protocolVersion: 5 })
+
+// A truncated userProperties key must stop _parseStringPair immediately rather than reading
+// the key's remaining bytes as a value string.
+testParseError('Malformed publish, property userProperties exceeds the property length', Buffer.from([
+  0x30, 13,
+  0, 1, 0x74, // topic 't'
+  8, // Property Length 8
+  0x26, 0, 0x20, 0x00, 0x01, 0xff, 0x00, 0x00,
+  0xaa // payload byte
+]), { protocolVersion: 5 })
+
+// A SUBSCRIBE ending immediately after a non-zero 2-byte topic length with 0 topic bytes left
+// must still report 'Cannot parse topic' rather than 'Malformed Subscribe Payload'.
+testParseError('Cannot parse topic', Buffer.from([
+  0x82, 4,
+  0, 1, // PacketId 1
+  0, 1 // topic length 1, 0 topic bytes remaining
+]))
+
+// Leading U+FEFF (0xEF 0xBB 0xBF) MUST NOT be stripped [MQTT-1.5.3-3], and multi-byte
+// UTF-8 split across 1-byte chunks must reassemble and validate cleanly.
+test('preserves U+FEFF BOM and validates multi-byte UTF-8 across chunk boundaries', t => {
+  const frame = Buffer.from([
+    0x30, 10,
+    0, 8,
+    0xef, 0xbb, 0xbf, // U+FEFF
+    0xf0, 0x9f, 0x9c, 0x84, // U+1F704 '🜄'
+    0x78 // 'x'
+  ])
+  const parser = mqtt.parser()
+  let parsed = null
+  parser.on('error', err => t.fail(err.message))
+  parser.on('packet', p => { parsed = p })
+  for (let i = 0; i < frame.length; i++) {
+    parser.parse(frame.subarray(i, i + 1))
+  }
+  t.ok(parsed, 'packet parsed across 1-byte chunks')
+  t.equal(parsed.topic, '\ufeff🜄x', 'leading U+FEFF preserved and 4-byte UTF-8 decoded')
+  t.end()
+})
+
 testParseGenerateDefaults('default connect', {
   cmd: 'connect',
   clientId: 'test'
@@ -1755,8 +1908,8 @@ testParseError('Cannot parse will topic', Buffer.from([
   3, // Protocol version
   246, // Connect flags
   0, 30, // Keepalive
-  0, 2, // Will topic length
-  0, 0 // Will topic
+  0, 2, // Client ID length
+  105, 100 // Client ID
 ]))
 
 // missing will payload on connect
@@ -1767,10 +1920,10 @@ testParseError('Cannot parse will payload', Buffer.from([
   3, // Protocol version
   246, // Connect flags
   0, 30, // Keepalive
-  0, 5, // Will topic length
-  116, 111, 112, 105, 99, // Will topic
-  0, 2, // Will payload length
-  0, 0 // Will payload
+  0, 5, // Client ID length
+  116, 111, 112, 105, 99, // Client ID
+  0, 2, // Will topic length
+  119, 116 // Will topic
 ]))
 
 // missing username on connect
@@ -1781,12 +1934,12 @@ testParseError('Cannot parse username', Buffer.from([
   3, // Protocol version
   246, // Connect flags
   0, 30, // Keepalive
-  0, 5, // Will topic length
-  116, 111, 112, 105, 99, // Will topic
-  0, 7, // Will payload length
-  112, 97, 121, 108, 111, 97, 100, // Will payload
-  0, 2, // Username length
-  0, 0 // Username
+  0, 5, // Client ID length
+  116, 111, 112, 105, 99, // Client ID
+  0, 7, // Will topic length
+  112, 97, 121, 108, 111, 97, 100, // Will topic
+  0, 2, // Will payload length
+  0, 0 // Will payload (binary)
 ]))
 
 // missing password on connect
@@ -1797,14 +1950,14 @@ testParseError('Cannot parse password', Buffer.from([
   3, // Protocol version
   246, // Connect flags
   0, 30, // Keepalive
-  0, 5, // Will topic length
-  116, 111, 112, 105, 99, // Will topic
-  0, 7, // Will payload length
-  112, 97, 121, 108, 111, 97, 100, // Will payload
-  0, 8, // Username length
-  117, 115, 101, 114, 110, 97, 109, 101, // Username
-  0, 2, // Password length
-  0, 0 // Password
+  0, 5, // Client ID length
+  116, 111, 112, 105, 99, // Client ID
+  0, 7, // Will topic length
+  112, 97, 121, 108, 111, 97, 100, // Will topic
+  0, 8, // Will payload length
+  117, 115, 101, 114, 110, 97, 109, 101, // Will payload
+  0, 2, // Username length
+  117, 110 // Username
 ]))
 
 // Where a flag bit is marked as “Reserved” in Table 2.2 - Flag Bits, it is reserved for future use and MUST be set to the value listed in that table [MQTT-2.2.2-1]. If invalid flags are received, the receiver MUST close the Network Connection [MQTT-2.2.2-2]

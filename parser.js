@@ -6,6 +6,16 @@ import constants from './constants.js'
 import debugFactory from 'debug'
 
 const debug = debugFactory('mqtt-packet:parser')
+// Fatal UTF-8 decoder preserving leading U+FEFF [MQTT-1.5.3-1, MQTT-1.5.3-3].
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+
+function isNonNullAscii (buf) {
+  for (let i = 0; i < buf.length; i++) {
+    const b = buf[i]
+    if (b === 0 || b >= 0x80) return false
+  }
+  return true
+}
 
 class Parser extends EventEmitter {
   constructor () {
@@ -37,6 +47,7 @@ class Parser extends EventEmitter {
     // A mid-packet error leaves _pos non-zero; the next packet must not start there.
     this._pos = 0
     this._truncated = false
+    this._limit = -1
     this._stateCounter = 0
   }
 
@@ -169,6 +180,7 @@ class Parser extends EventEmitter {
     // Parse protocolId
     const protocolId = this._parseString()
 
+    if (this.error) return
     if (protocolId === null) return this._emitError(new Error('Cannot parse protocolId'))
     if (protocolId !== 'MQTT' && protocolId !== 'MQIsdp') {
       return this._emitError(new Error('Invalid protocolId'))
@@ -240,6 +252,7 @@ class Parser extends EventEmitter {
     }
     // Parse clientId
     const clientId = this._parseString()
+    if (this.error) return
     if (clientId === null) return this._emitError(new Error('Packet too short'))
     packet.clientId = clientId
     debug('_parseConnect: packet.clientId: %s', packet.clientId)
@@ -250,6 +263,7 @@ class Parser extends EventEmitter {
       }
       // Parse will topic
       topic = this._parseString()
+      if (this.error) return
       if (topic === null) return this._emitError(new Error('Cannot parse will topic'))
       packet.will.topic = topic
       debug('_parseConnect: packet.will.topic: %s', packet.will.topic)
@@ -264,6 +278,7 @@ class Parser extends EventEmitter {
     // Parse username
     if (flags.username) {
       username = this._parseString()
+      if (this.error) return
       if (username === null) return this._emitError(new Error('Cannot parse username'))
       packet.username = username
       debug('_parseConnect: packet.username: %s', packet.username)
@@ -312,6 +327,7 @@ class Parser extends EventEmitter {
     const packet = this.packet
     packet.topic = this._parseString()
 
+    if (this.error) return
     if (packet.topic === null) return this._emitError(new Error('Cannot parse topic'))
 
     // Parse messageId
@@ -349,10 +365,14 @@ class Parser extends EventEmitter {
     }
 
     while (!this._overruns(1)) {
-      // Parse topic
+      // Parse topic (at least 1 byte of Subscription Options must remain after it)
+      this._truncated = false
+      this._limit = packet.length - 1
       topic = this._parseString()
+      this._limit = -1
+      if (!this._truncated && this._pos >= packet.length) return this._emitError(new Error('Malformed Subscribe Payload'))
+      if (this.error) return
       if (topic === null) return this._emitError(new Error('Cannot parse topic'))
-      if (this._pos >= packet.length) return this._emitError(new Error('Malformed Subscribe Payload'))
 
       options = this._parseByte()
 
@@ -452,6 +472,7 @@ class Parser extends EventEmitter {
     while (!this._overruns(1)) {
       // Parse topic
       const topic = this._parseString()
+      if (this.error) return
       if (topic === null) return this._emitError(new Error('Cannot parse topic'))
 
       // Push topic to unsubscriptions
@@ -585,24 +606,54 @@ class Parser extends EventEmitter {
     return end > this._list.length
   }
 
-  _parseString (maybeBuffer) {
+  _parseString () {
     const length = this._parseNum()
 
     if (length === -1 || this._overruns(length)) return null
+    if (length === 0) return ''
 
     const end = this._pos + length
-    const result = this._list.toString('utf8', this._pos, end)
-    this._pos += length
+    if (this._limit !== -1 && end > this._limit) {
+      this._pos = end
+      return null
+    }
+
+    const buf = this._list.slice(this._pos, end)
+    this._pos = end
+
+    // Fast path for short pure-ASCII strings (0x01..0x7F), avoiding WebIDL TextDecoder overhead on common topics/ClientIds.
+    if (length <= 64 && isNonNullAscii(buf)) {
+      const result = buf.toString('latin1')
+      debug('_parseString: result: %s', result)
+      return result
+    }
+
+    // A UTF-8 encoded string MUST NOT include an encoding of the null character U+0000 [MQTT-1.5.3-2].
+    if (buf.includes(0)) {
+      this._malformed('UTF-8 string must not contain null character (U+0000)')
+      return null
+    }
+
+    let result
+    try {
+      // Character data in a UTF-8 encoded string MUST be well-formed UTF-8 [MQTT-1.5.3-1].
+      result = utf8Decoder.decode(buf)
+    } catch {
+      this._malformed('invalid UTF-8 string')
+      return null
+    }
+
     debug('_parseString: result: %s', result)
     return result
   }
 
   _parseStringPair () {
     debug('_parseStringPair')
-    return {
-      name: this._parseString(),
-      value: this._parseString()
-    }
+    const name = this._parseString()
+    if (name === null) return
+    const value = this._parseString()
+    if (value === null) return
+    return { name, value }
   }
 
   _parseBuffer () {
@@ -739,48 +790,54 @@ class Parser extends EventEmitter {
     const end = this._pos + length
     if (end > this.packet.length) return this._malformed('property length exceeds remaining length')
 
-    const result = {}
-    while (this._pos < end) {
-      const type = this._parseByte()
-      if (!type) return this._emitError(new Error('Cannot parse property code type'))
-      const name = constants.propertiesCodes[type]
-      if (!name) return this._emitError(new Error('Unknown property'))
-      const value = this._parseByType(constants.propertiesTypes[name])
-      // A reader that failed on its own has already emitted; never emit twice.
-      if (this.error) return
-      if (this._truncated || this._pos > end) {
-        return this._malformed('property ' + name + ' exceeds the property length')
-      }
-      // user properties process
-      if (name === 'userProperties') {
-        if (!result[name]) {
-          result[name] = Object.create(null)
+    const prevLimit = this._limit
+    this._limit = end
+    try {
+      const result = {}
+      while (this._pos < end) {
+        const type = this._parseByte()
+        if (!type) return this._emitError(new Error('Cannot parse property code type'))
+        const name = constants.propertiesCodes[type]
+        if (!name) return this._emitError(new Error('Unknown property'))
+        const value = this._parseByType(constants.propertiesTypes[name])
+        // A reader that failed on its own has already emitted; never emit twice.
+        if (this.error) return
+        if (this._truncated || this._pos > end) {
+          return this._malformed('property ' + name + ' exceeds the property length')
         }
-        if (result[name][value.name] !== undefined) {
-          if (Array.isArray(result[name][value.name])) {
-            result[name][value.name].push(value.value)
+        // user properties process
+        if (name === 'userProperties') {
+          if (!result[name]) {
+            result[name] = Object.create(null)
+          }
+          if (result[name][value.name] !== undefined) {
+            if (Array.isArray(result[name][value.name])) {
+              result[name][value.name].push(value.value)
+            } else {
+              const currentValue = result[name][value.name]
+              result[name][value.name] = [currentValue]
+              result[name][value.name].push(value.value)
+            }
           } else {
-            const currentValue = result[name][value.name]
-            result[name][value.name] = [currentValue]
-            result[name][value.name].push(value.value)
+            result[name][value.name] = value.value
+          }
+          continue
+        }
+        if (result[name]) {
+          if (Array.isArray(result[name])) {
+            result[name].push(value)
+          } else {
+            result[name] = [result[name]]
+            result[name].push(value)
           }
         } else {
-          result[name][value.name] = value.value
+          result[name] = value
         }
-        continue
       }
-      if (result[name]) {
-        if (Array.isArray(result[name])) {
-          result[name].push(value)
-        } else {
-          result[name] = [result[name]]
-          result[name].push(value)
-        }
-      } else {
-        result[name] = value
-      }
+      return result
+    } finally {
+      this._limit = prevLimit
     }
-    return result
   }
 
   _newPacket () {
@@ -795,6 +852,7 @@ class Parser extends EventEmitter {
 
     this._pos = 0
     this._truncated = false
+    this._limit = -1
 
     return true
   }
