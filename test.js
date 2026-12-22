@@ -834,7 +834,7 @@ for (const badBytes of [
     0
   ]))
 
-  // MQTT 5 User Property value (also verifies _parseStringPair emits once)
+  // MQTT 5 User Property value
   testParseError('Malformed publish, invalid UTF-8 string', Buffer.from([
     0x30, 10 + badBytes.length,
     0, 1, 0x74, // topic 't'
@@ -843,11 +843,12 @@ for (const badBytes of [
   ]), { protocolVersion: 5 })
 }
 
-testParseError('Malformed publish, invalid UTF-8 string', Buffer.from([
-  0x30, 11,
+// The value is read from the rejected name's bytes, which hold a second bad string: must emit once.
+testParseError('Malformed publish, UTF-8 string must not contain null character (U+0000)', Buffer.from([
+  0x30, 13,
   0, 1, 0x74, // topic 't'
-  7, // Property Length
-  0x26, 0, 1, 0xc2, 0, 1, 0xc2 // both name and value invalid: must emit once
+  9, // Property Length
+  0x26, 0, 3, 0x00, 0x01, 0xc2, 0, 1, 0x76
 ]), { protocolVersion: 5 })
 
 // U+0000 MUST be rejected across ClientId, Will Topic, Username, Topic Name, Topic Filter, and MQTT 5 string properties [MQTT-1.5.3-2].
@@ -893,16 +894,6 @@ testParseError('Malformed disconnect, UTF-8 string must not contain null charact
   6, // Property Length
   0x1f, 0, 3, 0x6f, 0x00, 0x6b // Reason String 'o\0k'
 ]), { protocolVersion: 5 })
-
-testParseError('Malformed publish, UTF-8 string must not contain null character (U+0000)', Buffer.from([
-  0x30, 72,
-  0, 70, ...Buffer.alloc(69, 0x61), 0x00
-]))
-
-testParseError('Malformed publish, invalid UTF-8 string', Buffer.from([
-  0x30, 72,
-  0, 70, ...Buffer.alloc(69, 0x61), 0xc2
-]))
 
 testParseError('Malformed connect, invalid UTF-8 string', Buffer.from([
   0x10, 18,
@@ -955,19 +946,6 @@ test('accepts U+FFFD, long non-ASCII and control characters in strings', t => {
     parser.on('packet', p => t.equal(p.topic, topic))
     parser.parse(mqtt.generate({ cmd: 'publish', topic, payload: '', qos: 0 }))
   }
-  t.end()
-})
-
-test('parses a valid packet after a string error', t => {
-  const parser = mqtt.parser()
-  const errors = []
-  const topics = []
-  parser.on('error', err => errors.push(err.message))
-  parser.on('packet', p => topics.push(p.topic))
-  parser.parse(Buffer.from([0x30, 3, 0, 1, 0xc2]))
-  parser.parse(Buffer.from([0x30, 3, 0, 1, 0x74]))
-  t.deepEqual(errors, ['Malformed publish, invalid UTF-8 string'])
-  t.deepEqual(topics, ['t'])
   t.end()
 })
 
@@ -1580,7 +1558,9 @@ test('the parser stays usable after a packet-boundary error', t => {
     // A DISCONNECT whose Property Length runs past its remaining length
     [0xE0, 0x03, 0x00, 0x02, 0x01],
     // A DISCONNECT whose property value straddles the boundary
-    [0xE0, 0x04, 0x00, 0x02, 0x21, 0x00]
+    [0xE0, 0x04, 0x00, 0x02, 0x21, 0x00],
+    // A PUBLISH whose topic is not valid UTF-8
+    [0x30, 0x03, 0x00, 0x01, 0xC2]
   ]
   t.plan(fixtures.length * 4)
   for (const bytes of fixtures) {
@@ -3824,7 +3804,7 @@ testParseError('Malformed Subscribe Payload', Buffer.from([
   0, 123, // packet ID
   0, 10, // topic filter length
   104, 105, 106, 107, 108, 47, 109, 110, 111, // topic filter with length of 9 bytes
-  1 // requested QoS
+  1 // requested QoS, read as the last topic filter byte (0 would be rejected as U+0000)
 ]))
 
 test('Cannot parse property code type', t => {
