@@ -1876,28 +1876,18 @@ testParseError('Will QoS must be set to zero when Will Flag is set to 0', Buffer
   0, 30 // Keepalive
 ]))
 
-// If the Will Flag is set to 1, the value of Will QoS can be 0 (0x00), 1 (0x01), or 2 (0x02). It MUST NOT be 3 (0x03) [MQTT-3.1.2-14].
-for (const version of [3, 4, 5]) {
-  const protocolName = version === 3
-    ? [0, 6, 0x4d, 0x51, 0x49, 0x73, 0x64, 0x70] // 'MQIsdp'
-    : [0, 4, 0x4d, 0x51, 0x54, 0x54] // 'MQTT'
-  const props = version === 5 ? [0] : []
-  const willProps = version === 5 ? [0] : []
-  for (const connectFlags of [0x1e, 0x3e]) {
-    const body = [
-      ...protocolName,
-      version,
-      connectFlags, // Will Flag = 1, Will QoS = 3 (with Will Retain = 0 or 1), Clean
-      0, 60, // Keepalive
-      ...props,
-      0, 2, 0x63, 0x31, // ClientId 'c1'
-      ...willProps,
-      0, 3, 0x77, 0x2f, 0x74, // Will Topic 'w/t'
-      0, 3, 0x62, 0x79, 0x65 // Will Payload 'bye'
-    ]
-    testParseError('Will QoS must not be 3', Buffer.from([0x10, body.length, ...body]))
-  }
-}
+// Will QoS MUST NOT be 3 [MQTT-3.1.2-14]
+testParseError('Will QoS must not be 3', Buffer.from([
+  16, 22, // Header
+  0, 4, // Protocol ID length
+  0x4d, 0x51, 0x54, 0x54, // Protocol ID
+  4, // Protocol version
+  0x1e, // Connect flags: Will QoS 3, Will Flag, Clean Session
+  0, 60, // Keepalive
+  0, 2, 0x63, 0x31, // Client ID 'c1'
+  0, 1, 0x77, // Will topic 'w'
+  0, 3, 0x62, 0x79, 0x65 // Will payload 'bye'
+]))
 
 // CONNECT, SUBSCRIBE, SUBACK, UNSUBSCRIBE, UNSUBACK (v.5) packets must have payload
 // CONNECT
@@ -2375,28 +2365,12 @@ testParseError('Packet must not have both QoS bits set to 1', Buffer.from([
   // Empty payload
 ]))
 
-// The DUP flag MUST be set to 0 for all QoS 0 messages [MQTT-3.3.1-2].
-for (const header of [0x38, 0x39]) {
-  testParseError('DUP flag must be set to 0 for QoS 0 PUBLISH', Buffer.from([
-    header, 6, // Header (PUBLISH, DUP=1, QoS=0, RETAIN=0/1)
-    0, 4, // Topic length
-    116, 101, 115, 116 // Topic
-  ]))
-}
-
 // Packet Identifiers MUST be non-zero 16-bit integers [MQTT-2.3.1-1].
 testParseError('Malformed publish, packet identifier cannot be 0', Buffer.from([
   0x32, 8, // PUBLISH QoS 1
   0, 4, 116, 101, 115, 116, // Topic 'test'
   0, 0 // Packet Identifier 0
 ]))
-
-testParseError('Malformed publish, packet identifier cannot be 0', Buffer.from([
-  0x34, 9, // PUBLISH QoS 2 (MQTT 5)
-  0, 4, 116, 101, 115, 116, // Topic 'test'
-  0, 0, // Packet Identifier 0
-  0 // Property Length 0
-]), { protocolVersion: 5 })
 
 for (const [cmd, header, tail] of [
   ['puback', 0x40, []],

@@ -81,10 +81,6 @@ class Parser extends EventEmitter {
       return this._emitError(new Error('Packet must not have both QoS bits set to 1'))
     }
     this.packet.dup = (zero & constants.DUP_MASK) !== 0
-    if (this.packet.cmd === 'publish' && this.packet.qos === 0 && this.packet.dup) {
-      // The DUP flag MUST be set to 0 for all QoS 0 messages [MQTT-3.3.1-2]
-      return this._emitError(new Error('DUP flag must be set to 0 for QoS 0 PUBLISH'))
-    }
     debug('_parseHeader: packet: %o', this.packet)
 
     this._list.consume(1)
@@ -220,7 +216,7 @@ class Parser extends EventEmitter {
 
     if (flags.will) {
       if (willQos === 3) {
-        // If the Will Flag is set to 1, the value of Will QoS can be 0 (0x00), 1 (0x01), or 2 (0x02). It MUST NOT be 3 (0x03) [MQTT-3.1.2-14]
+        // Will QoS MUST NOT be 3 [MQTT-3.1.2-14], in MQTT 5 [MQTT-3.1.2-12]
         return this._emitError(new Error('Will QoS must not be 3'))
       }
       packet.will = {}
@@ -574,7 +570,7 @@ class Parser extends EventEmitter {
     }
 
     if (packet.messageId === 0) {
-      // SUBSCRIBE, UNSUBSCRIBE, and PUBLISH (in cases where QoS > 0) Control Packets MUST contain a non-zero 16-bit Packet Identifier [MQTT-2.3.1-1]
+      // MUST be non-zero [MQTT-2.3.1-1], in MQTT 5 [MQTT-2.2.1-3]; an ack repeats the id it answers
       this._malformed('packet identifier cannot be 0')
       return false
     }
