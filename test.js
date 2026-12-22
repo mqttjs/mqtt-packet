@@ -2047,6 +2047,19 @@ testParseError('Will QoS must be set to zero when Will Flag is set to 0', Buffer
   0, 30 // Keepalive
 ]))
 
+// Will QoS MUST NOT be 3 [MQTT-3.1.2-14]
+testParseError('Will QoS must not be 3', Buffer.from([
+  16, 22, // Header
+  0, 4, // Protocol ID length
+  0x4d, 0x51, 0x54, 0x54, // Protocol ID
+  4, // Protocol version
+  0x1e, // Connect flags: Will QoS 3, Will Flag, Clean Session
+  0, 60, // Keepalive
+  0, 2, 0x63, 0x31, // Client ID 'c1'
+  0, 1, 0x77, // Will topic 'w'
+  0, 3, 0x62, 0x79, 0x65 // Will payload 'bye'
+]))
+
 // CONNECT, SUBSCRIBE, SUBACK, UNSUBSCRIBE, UNSUBACK (v.5) packets must have payload
 // CONNECT
 testParseError('Packet too short', Buffer.from([
@@ -2522,6 +2535,37 @@ testParseError('Packet must not have both QoS bits set to 1', Buffer.from([
   116, 101, 115, 116 // Topic
   // Empty payload
 ]))
+
+// Packet Identifiers MUST be non-zero 16-bit integers [MQTT-2.3.1-1].
+testParseError('Malformed publish, packet identifier cannot be 0', Buffer.from([
+  0x32, 8, // PUBLISH QoS 1
+  0, 4, 116, 101, 115, 116, // Topic 'test'
+  0, 0 // Packet Identifier 0
+]))
+
+testParseError('Malformed publish, packet identifier cannot be 0', Buffer.from([
+  0x34, 9, // PUBLISH QoS 2 (MQTT 5)
+  0, 4, 116, 101, 115, 116, // Topic 'test'
+  0, 0, // Packet Identifier 0
+  0 // Property Length 0
+]), { protocolVersion: 5 })
+
+for (const [cmd, header, tail] of [
+  ['puback', 0x40, []],
+  ['pubrec', 0x50, []],
+  ['pubrel', 0x62, []],
+  ['pubcomp', 0x70, []],
+  ['subscribe', 0x82, [0, 1, 0x74, 0]],
+  ['suback', 0x90, [0]],
+  ['unsubscribe', 0xa2, [0, 1, 0x74]],
+  ['unsuback', 0xb0, []]
+]) {
+  testParseError(`Malformed ${cmd}, packet identifier cannot be 0`, Buffer.from([
+    header, 2 + tail.length,
+    0, 0, // Packet Identifier 0
+    ...tail
+  ]))
+}
 
 test('splitted publish parse', t => {
   t.plan(3)

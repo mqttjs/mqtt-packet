@@ -215,6 +215,10 @@ class Parser extends EventEmitter {
         constants.WILL_QOS_MASK) >> constants.WILL_QOS_SHIFT
 
     if (flags.will) {
+      if (willQos === 3) {
+        // Will QoS MUST NOT be 3 [MQTT-3.1.2-14], in MQTT 5 [MQTT-3.1.2-12]
+        return this._emitError(new Error('Will QoS must not be 3'))
+      }
       packet.will = {}
       packet.will.retain = willRetain
       packet.will.qos = willQos
@@ -562,6 +566,12 @@ class Parser extends EventEmitter {
 
     if (packet.messageId === -1) {
       this._malformed('cannot parse messageId')
+      return false
+    }
+
+    if (packet.messageId === 0) {
+      // MUST be non-zero [MQTT-2.3.1-1], in MQTT 5 [MQTT-2.2.1-3] and [MQTT-2.2.1-4]; an ack repeats the id it answers
+      this._malformed('packet identifier cannot be 0')
       return false
     }
 
