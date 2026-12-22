@@ -570,7 +570,7 @@ class Parser extends EventEmitter {
     }
 
     if (packet.messageId === 0) {
-      // MUST be non-zero [MQTT-2.3.1-1], in MQTT 5 [MQTT-2.2.1-3]; an ack repeats the id it answers
+      // MUST be non-zero [MQTT-2.3.1-1], in MQTT 5 [MQTT-2.2.1-3] and [MQTT-2.2.1-4]; an ack repeats the id it answers
       this._malformed('packet identifier cannot be 0')
       return false
     }
