@@ -104,8 +104,7 @@ function connect (packet, stream, opts) {
 
   // Must be a string and non-falsy
   if (!protocolId ||
-     (typeof protocolId !== 'string' && !Buffer.isBuffer(protocolId)) ||
-     hasNull(protocolId)) {
+     (typeof protocolId !== 'string' && !Buffer.isBuffer(protocolId))) {
     stream.destroy(new Error('Invalid protocolId'))
     return false
   } else length += protocolId.length + 2
@@ -119,10 +118,6 @@ function connect (packet, stream, opts) {
   // ClientId might be omitted in 3.1.1 and 5, but only if cleanSession is set to 1
   if ((typeof clientId === 'string' || Buffer.isBuffer(clientId)) &&
      (clientId || protocolVersion >= 4) && (clientId || clean)) {
-    if (hasNull(clientId)) {
-      stream.destroy(new Error('Invalid clientId'))
-      return false
-    }
     length += Buffer.byteLength(clientId) + 2
   } else {
     if (protocolVersion < 4) {
@@ -165,7 +160,7 @@ function connect (packet, stream, opts) {
       return false
     }
     // It must have topic typeof string
-    if (!will.topic || typeof will.topic !== 'string' || hasNull(will.topic)) {
+    if (!will.topic || typeof will.topic !== 'string') {
       stream.destroy(new Error('Invalid will topic'))
       return false
     } else {
@@ -198,7 +193,7 @@ function connect (packet, stream, opts) {
   // Username
   let providedUsername = false
   if (username != null) {
-    if (isStringOrBuffer(username) && !hasNull(username)) {
+    if (isStringOrBuffer(username)) {
       providedUsername = true
       length += Buffer.byteLength(username) + 2
     } else {
@@ -345,11 +340,6 @@ function publish (packet, stream, opts) {
     return false
   }
 
-  if (hasNull(topic)) {
-    stream.destroy(new Error('Invalid topic'))
-    return false
-  }
-
   // Get the payload length
   if (!Buffer.isBuffer(payload)) length += Buffer.byteLength(payload)
   else length += payload.length
@@ -480,7 +470,7 @@ function subscribe (packet, stream, opts) {
       const itopic = subs[i].topic
       const iqos = subs[i].qos
 
-      if (typeof itopic !== 'string' || hasNull(itopic)) {
+      if (typeof itopic !== 'string') {
         stream.destroy(new Error('Invalid subscriptions - invalid topic'))
         return false
       }
@@ -630,7 +620,7 @@ function unsubscribe (packet, stream, opts) {
   // Check unsubs
   if (typeof unsubs === 'object' && unsubs.length) {
     for (let i = 0; i < unsubs.length; i += 1) {
-      if (typeof unsubs[i] !== 'string' || hasNull(unsubs[i])) {
+      if (typeof unsubs[i] !== 'string') {
         stream.destroy(new Error('Invalid unsubscriptions'))
         return false
       }
@@ -980,7 +970,7 @@ function getProperties (stream, properties) {
         break
       }
       case 'string': {
-        if (typeof value !== 'string' || hasNull(value)) {
+        if (typeof value !== 'string') {
           stream.destroy(new Error(`Invalid ${name}: ${value}`))
           return false
         }
@@ -991,13 +981,6 @@ function getProperties (stream, properties) {
         const prototype = value === null || typeof value !== 'object' ? undefined : Object.getPrototypeOf(value)
         if (prototype !== Object.prototype && prototype !== null) {
           stream.destroy(new Error(`Invalid ${name}: expected a plain object`))
-          return false
-        }
-        const pairHasNull = (key, item) => hasNull(key) || hasNull(item.toString())
-        if (Object.getOwnPropertyNames(value).some(key => Array.isArray(value[key])
-          ? value[key].some(item => pairHasNull(key, item))
-          : pairHasNull(key, value[key]))) {
-          stream.destroy(new Error(`Invalid ${name}: null character (U+0000) not allowed`))
           return false
         }
         length += Object.getOwnPropertyNames(value).reduce((result, name) => {
@@ -1157,11 +1140,6 @@ function byteLength (bufOrString) {
   if (!bufOrString) return 0
   else if (bufOrString instanceof Buffer) return bufOrString.length
   else return Buffer.byteLength(bufOrString)
-}
-
-// True when a string, or a Buffer holding one, contains U+0000 [MQTT-1.5.3-2], in MQTT 5 [MQTT-1.5.4-2]
-function hasNull (value) {
-  return value.includes(typeof value === 'string' ? '\0' : 0)
 }
 
 function isStringOrBuffer (field) {
