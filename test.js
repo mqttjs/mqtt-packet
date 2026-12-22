@@ -2372,6 +2372,13 @@ testParseError('Malformed publish, packet identifier cannot be 0', Buffer.from([
   0, 0 // Packet Identifier 0
 ]))
 
+testParseError('Malformed publish, packet identifier cannot be 0', Buffer.from([
+  0x34, 9, // PUBLISH QoS 2 (MQTT 5)
+  0, 4, 116, 101, 115, 116, // Topic 'test'
+  0, 0, // Packet Identifier 0
+  0 // Property Length 0
+]), { protocolVersion: 5 })
+
 for (const [cmd, header, tail] of [
   ['puback', 0x40, []],
   ['pubrec', 0x50, []],
