@@ -1040,13 +1040,19 @@ function getProperties (stream, properties) {
   }
 }
 
+// the fixed header counts too (MQTT-5 §3.1.2.11.4)
+function packetSize (remainingLength) {
+  return 1 + genBufVariableByteInt(remainingLength).length + remainingLength
+}
+
 function getPropertiesByMaximumPacketSize (stream, properties, opts, length) {
   const mayEmptyProps = ['reasonString', 'userProperties']
-  const maximumPacketSize = opts && opts.properties && opts.properties.maximumPacketSize ? opts.properties.maximumPacketSize : 0
+  // opts.properties holds the limit of the sender, which only binds the peer
+  const maximumPacketSize = opts && opts.maximumPacketSize
 
   let propertiesData = getProperties(stream, properties)
   if (maximumPacketSize) {
-    while (length + propertiesData.length > maximumPacketSize) {
+    while (packetSize(length + propertiesData.length) > maximumPacketSize) {
       const currentMayEmptyProp = mayEmptyProps.shift()
       if (currentMayEmptyProp && properties[currentMayEmptyProp]) {
         delete properties[currentMayEmptyProp]
