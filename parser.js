@@ -790,15 +790,13 @@ class Parser extends EventEmitter {
         }
         continue
       }
-      if (result[name]) {
-        if (Array.isArray(result[name])) {
-          result[name].push(value)
-        } else {
-          result[name] = [result[name]]
-          result[name].push(value)
-        }
-      } else {
+      if (result[name] === undefined) {
         result[name] = value
+      } else if (name === 'subscriptionIdentifier' && this.packet.cmd === 'publish') {
+        // one per matching subscription (MQTT-5 §3.3.2.3.8)
+        result[name] = [].concat(result[name], value)
+      } else {
+        return this._malformed('repeated property ' + name)
       }
     }
     return result

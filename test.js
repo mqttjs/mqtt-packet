@@ -1473,6 +1473,33 @@ testParseError('Malformed publish, property subscriptionIdentifier exceeds the p
   0x01, 0x02, 0x03 // payload
 ]), { protocolVersion: 5 })
 
+// Only User Property may repeat, and Subscription Identifier in a PUBLISH (MQTT-5 §3.3.2.3.8).
+testParseError('Malformed connack, repeated property serverKeepAlive', Buffer.from([
+  0x20, 0x09, // Fixed Header (CONNACK, Remaining Length 9)
+  0x00, 0x00, // session present, reason code
+  0x06, // Property Length 6
+  0x13, 0x00, 0x05, // property: serverKeepAlive 5
+  0x13, 0x00, 0x06 // property: serverKeepAlive 6
+]), { protocolVersion: 5 })
+
+testParseError('Malformed connack, repeated property maximumQoS', Buffer.from([
+  0x20, 0x07, // Fixed Header (CONNACK, Remaining Length 7)
+  0x00, 0x00, // session present, reason code
+  0x04, // Property Length 4
+  0x24, 0x00, // property: maximumQoS 0
+  0x24, 0x01 // property: maximumQoS 1
+]), { protocolVersion: 5 })
+
+testParseError('Malformed subscribe, repeated property subscriptionIdentifier', Buffer.from([
+  0x82, 0x0B, // Fixed Header (SUBSCRIBE, Remaining Length 11)
+  0x00, 0x01, // messageId 1
+  0x04, // Property Length 4
+  0x0B, 0x05, // property: subscriptionIdentifier 5
+  0x0B, 0x06, // property: subscriptionIdentifier 6
+  0x00, 0x01, 0x61, // topic 'a'
+  0x00 // subscription options
+]), { protocolVersion: 5 })
+
 // The Property Length is mandatory in a v5 PUBLISH/SUBACK/UNSUBACK (MQTT-5 §3.3.2.3, §3.9.2.1.1, §3.11.2.1.1).
 testParseError('Malformed publish, invalid variable byte integer', Buffer.from([
   0x30, 0x03, // Fixed Header (PUBLISH, Remaining Length 3)
