@@ -2387,6 +2387,65 @@ testParseGenerate('publish MQTT 5 with duplicate user property including empty-s
   120 // Payload (x)
 ]), { protocolVersion: 5 })
 
+// A repeated property whose first value is falsy must still come out as an
+// array, the same as a repeat whose first value is truthy. Before, the first
+// value was overwritten and the repeat could not be detected by the caller.
+function connackWithProperties (name, properties, propertyBytes) {
+  const length = 3 + propertyBytes.length
+  testParseOnly(name, {
+    cmd: 'connack',
+    retain: false,
+    qos: 0,
+    dup: false,
+    length,
+    topic: null,
+    payload: null,
+    sessionPresent: false,
+    reasonCode: 0,
+    properties
+  }, Buffer.from([
+    32, length, // Fixed Header (CONNACK, Remaining Length)
+    0, 0, // Connect Acknowledge Flags, Reason Code (Success)
+    propertyBytes.length, // properties length
+    ...propertyBytes
+  ]), { protocolVersion: 5 })
+}
+
+connackWithProperties('connack MQTT 5 with maximumQoS repeated, first value 0', {
+  maximumQoS: [0, 1]
+}, [
+  36, 0, // maximumQoS 0
+  36, 1 // maximumQoS 1
+])
+
+connackWithProperties('connack MQTT 5 with retainAvailable repeated, first value false', {
+  retainAvailable: [false, true]
+}, [
+  37, 0, // retainAvailable false
+  37, 1 // retainAvailable true
+])
+
+connackWithProperties('connack MQTT 5 with serverKeepAlive repeated, first value 0', {
+  serverKeepAlive: [0, 5]
+}, [
+  19, 0, 0, // serverKeepAlive 0
+  19, 0, 5 // serverKeepAlive 5
+])
+
+connackWithProperties('connack MQTT 5 with reasonString repeated, first value empty', {
+  reasonString: ['', 'x']
+}, [
+  31, 0, 0, // reasonString ''
+  31, 0, 1, 120 // reasonString 'x'
+])
+
+connackWithProperties('connack MQTT 5 with serverKeepAlive repeated, first value non-zero', {
+  serverKeepAlive: [5, 6]
+}, [
+  19, 0, 5, // serverKeepAlive 5
+  19, 0, 6 // serverKeepAlive 6
+])
+
 testParseGenerate('publish MQTT 5 properties with 0-4 byte varbyte', {
   cmd: 'publish',
   retain: true,
