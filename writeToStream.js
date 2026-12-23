@@ -344,8 +344,8 @@ function publish (packet, stream, opts) {
   if (!Buffer.isBuffer(payload)) length += Buffer.byteLength(payload)
   else length += payload.length
 
-  // Message ID must a number if qos > 0
-  if (qos && typeof id !== 'number') {
+  // Message ID must be a two byte number if qos > 0
+  if (qos && (!Number.isInteger(id) || id < 0 || id > 0xffff)) {
     stream.destroy(new Error('Invalid messageId'))
     return false
   } else if (qos) length += 2
@@ -396,7 +396,7 @@ function confirmation (packet, stream, opts) {
   if (type === 'pubrel') qos = 1
 
   // Check message ID
-  if (typeof id !== 'number') {
+  if (!Number.isInteger(id) || id < 0 || id > 0xffff) {
     stream.destroy(new Error('Invalid messageId'))
     return false
   }
@@ -451,7 +451,7 @@ function subscribe (packet, stream, opts) {
   let length = 0
 
   // Check message ID
-  if (typeof id !== 'number') {
+  if (!Number.isInteger(id) || id < 0 || id > 0xffff) {
     stream.destroy(new Error('Invalid messageId'))
     return false
   } else length += 2
@@ -556,7 +556,7 @@ function suback (packet, stream, opts) {
   let length = 0
 
   // Check message ID
-  if (typeof id !== 'number') {
+  if (!Number.isInteger(id) || id < 0 || id > 0xffff) {
     stream.destroy(new Error('Invalid messageId'))
     return false
   } else length += 2
@@ -611,7 +611,7 @@ function unsubscribe (packet, stream, opts) {
   let length = 0
 
   // Check message ID
-  if (typeof id !== 'number') {
+  if (!Number.isInteger(id) || id < 0 || id > 0xffff) {
     stream.destroy(new Error('Invalid messageId'))
     return false
   } else {
@@ -674,7 +674,7 @@ function unsuback (packet, stream, opts) {
   let length = 2
 
   // Check message ID
-  if (typeof id !== 'number') {
+  if (!Number.isInteger(id) || id < 0 || id > 0xffff) {
     stream.destroy(new Error('Invalid messageId'))
     return false
   }
