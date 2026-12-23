@@ -602,6 +602,17 @@ class Parser extends EventEmitter {
 
     const end = this._pos + length
     const result = this._list.toString('utf8', this._pos, end)
+    if (result.includes('\0')) {
+      // [MQTT-1.5.3-2], in MQTT 5 [MQTT-1.5.4-2]
+      this._malformed('UTF-8 string must not contain null character (U+0000)')
+      return null
+    }
+    // Ill-formed bytes decode to U+FFFD, so they do not survive a round trip.
+    // [MQTT-1.5.3-1], in MQTT 5 [MQTT-1.5.4-1]
+    if (result.includes('\ufffd') && !Buffer.from(result).equals(this._list.slice(this._pos, end))) {
+      this._malformed('invalid UTF-8 string')
+      return null
+    }
     this._pos += length
     debug('_parseString: result: %s', result)
     return result
@@ -811,6 +822,8 @@ class Parser extends EventEmitter {
 
   // code and cmd let consumers react without matching on the message text.
   _emitError (err, code = constants.parserErrorCodes.MALFORMED_PACKET) {
+    // One error per packet: a reader that failed on its own has already emitted.
+    if (this.error) return
     err.code = code
     err.cmd = this.packet.cmd
     debug('_emitError', err)

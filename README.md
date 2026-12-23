@@ -142,7 +142,8 @@ The `error` argument carries `code` and `cmd`, the packet type being parsed
 
   * `'UNSUPPORTED_PROTOCOL_VERSION'`: a CONNECT with an unknown protocol
     version. A v5 server may answer with CONNACK `0x84` before closing.
-  * `'MALFORMED_PACKET'`: any other protocol violation.
+  * `'MALFORMED_PACKET'`: any other protocol violation, including a string with
+    invalid UTF-8 or a null character (U+0000).
 
 Either way the connection should be closed. Match on `code` and `cmd` rather
 than on `message`, which is not a stable contract.
