@@ -4234,6 +4234,24 @@ test('parses a packet with many fields delivered in many small chunks', t => {
   t.end()
 })
 
+test('opts.maximumPacketSize is the limit of the peer', t => {
+  const sizeOf = (properties, opts) => mqtt.generate(
+    { cmd: 'puback', messageId: 1, reasonCode: 0, properties },
+    { protocolVersion: 5, ...opts }
+  ).length
+  const sizeWith = opts => sizeOf({ reasonString: 'test', userProperties: { a: 'b' } }, opts)
+  const full = sizeWith()
+  const withoutReason = sizeOf({ userProperties: { a: 'b' } })
+  const empty = sizeOf({})
+
+  t.equal(sizeWith({ properties: { maximumPacketSize: 1 } }), full, 'the limit of the sender does not apply')
+  t.equal(sizeWith({ maximumPacketSize: full }), full, 'a packet at the limit is kept whole')
+  t.equal(sizeWith({ maximumPacketSize: full - 1 }), withoutReason, 'the reason string goes first')
+  t.equal(sizeWith({ maximumPacketSize: withoutReason - 1 }), empty, 'then the user properties')
+  t.equal(sizeWith({ maximumPacketSize: empty - 1 }), 0, 'a packet that still does not fit is not written')
+  t.end()
+})
+
 test('parses non-Buffer views, whole and fragmented', t => {
   const publish = mqtt.generate({ cmd: 'publish', topic: 'a/b', payload: 'hello', qos: 0 })
   // Offset view into a larger ArrayBuffer, so byteOffset is honoured.

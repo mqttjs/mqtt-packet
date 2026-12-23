@@ -126,6 +126,13 @@ By default cache for number buffers is enabled.
 It creates a list of buffers for faster write. To disable cache set `mqtt.writeToStream.cacheNumbers = false`.
 Should be set before any `writeToStream` calls.
 
+For MQTT 5, set `opts.maximumPacketSize` to the Maximum Packet Size received from
+the peer in its CONNECT or CONNACK. PUBACK, PUBREC, PUBREL, PUBCOMP, SUBACK,
+UNSUBACK, DISCONNECT and AUTH packets above that size are written without
+`reasonString`, then without `userProperties`, and are not written at all if they
+still do not fit. `opts.properties.maximumPacketSize` is the sender's own limit and
+is not used here.
+
 <a name="parser">
 
 ### mqtt.parser([opts])
