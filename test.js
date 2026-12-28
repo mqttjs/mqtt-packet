@@ -4258,3 +4258,50 @@ test('parses non-Buffer views, whole and fragmented', t => {
   }
   t.end()
 })
+
+testGenerateError('Invalid qos', {
+  cmd: 'publish',
+  topic: 'topic',
+  payload: 'payload',
+  qos: 3,
+  messageId: 42
+}, undefined, 'Invalid publish qos 3')
+
+testGenerateError('Invalid qos', {
+  cmd: 'publish',
+  topic: 'topic',
+  payload: 'payload',
+  qos: -1,
+  messageId: 42
+}, undefined, 'Invalid publish qos -1')
+
+testGenerateError('Invalid will qos', {
+  cmd: 'connect',
+  protocolVersion: 4,
+  clean: true,
+  keepalive: 30,
+  clientId: 'test',
+  will: {
+    topic: 'topic',
+    payload: 'payload',
+    qos: 4
+  }
+})
+
+testGenerateError('Invalid subscriptions - invalid qos', {
+  cmd: 'subscribe',
+  messageId: 42,
+  subscriptions: [{ topic: 'topic', qos: 99 }]
+}, undefined, 'Invalid subscription qos 99')
+
+testGenerateError('Invalid subscriptions - invalid Retain Handling', {
+  cmd: 'subscribe',
+  messageId: 42,
+  subscriptions: [{ topic: 'topic', qos: 1, rh: -1 }]
+}, { protocolVersion: 5 }, 'Invalid subscription rh -1')
+
+testGenerateError('Invalid subscriptions - invalid Retain Handling', {
+  cmd: 'subscribe',
+  messageId: 42,
+  subscriptions: [{ topic: 'topic', qos: 1, rh: 1.5 }]
+}, { protocolVersion: 5 }, 'Invalid subscription rh 1.5')

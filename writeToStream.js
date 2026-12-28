@@ -159,6 +159,10 @@ function connect (packet, stream, opts) {
       stream.destroy(new Error('Invalid will'))
       return false
     }
+    if (will.qos !== undefined && !isValidQos(will.qos)) {
+      stream.destroy(new Error('Invalid will qos'))
+      return false
+    }
     // It must have topic typeof string
     if (!will.topic || typeof will.topic !== 'string') {
       stream.destroy(new Error('Invalid will topic'))
@@ -332,6 +336,11 @@ function publish (packet, stream, opts) {
 
   let length = 0
 
+  if (!isValidQos(qos)) {
+    stream.destroy(new Error('Invalid qos'))
+    return false
+  }
+
   // Topic must be a non-empty string or Buffer
   if (typeof topic === 'string') length += Buffer.byteLength(topic) + 2
   else if (Buffer.isBuffer(topic)) length += topic.length + 2
@@ -474,7 +483,7 @@ function subscribe (packet, stream, opts) {
         stream.destroy(new Error('Invalid subscriptions - invalid topic'))
         return false
       }
-      if (typeof iqos !== 'number') {
+      if (!isValidQos(iqos)) {
         stream.destroy(new Error('Invalid subscriptions - invalid qos'))
         return false
       }
@@ -491,7 +500,7 @@ function subscribe (packet, stream, opts) {
           return false
         }
         const rh = subs[i].rh || 0
-        if (typeof rh !== 'number' || rh > 2) {
+        if (!Number.isInteger(rh) || rh < 0 || rh > 2) {
           stream.destroy(new Error('Invalid subscriptions - invalid Retain Handling'))
           return false
         }
@@ -1140,6 +1149,10 @@ function byteLength (bufOrString) {
   if (!bufOrString) return 0
   else if (bufOrString instanceof Buffer) return bufOrString.length
   else return Buffer.byteLength(bufOrString)
+}
+
+function isValidQos (qos) {
+  return qos === 0 || qos === 1 || qos === 2
 }
 
 function isStringOrBuffer (field) {
