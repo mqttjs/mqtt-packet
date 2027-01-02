@@ -279,6 +279,24 @@ class Parser extends EventEmitter {
       if (password === null) return this._emitError(new Error('Cannot parse password'))
       packet.password = password
     }
+
+    // Protocol name and version must match: MQIsdp for 3.1, MQTT for 3.1.1 and 5.0.
+    // Bridge mode keeps its legacy combination of MQIsdp with later versions.
+    if (!packet.bridgeMode && ((protocolId === 'MQTT' && packet.protocolVersion === 3) ||
+      (protocolId === 'MQIsdp' && packet.protocolVersion !== 3))) {
+      return this._emitError(new Error('Protocol ID does not match protocol version'))
+    }
+
+    // A zero-length Client Identifier is invalid in 3.1 and when Clean Session is 0.
+    if (clientId === '') {
+      if (packet.protocolVersion === 3) {
+        return this._emitError(new Error('clientId must be supplied before 3.1.1'))
+      }
+      if (!packet.clean) {
+        return this._emitError(new Error('clientId must be given if cleanSession set to 0'))
+      }
+    }
+
     // need for right parse auth packet and self set up
     this.settings = packet
     debug('_parseConnect: complete')

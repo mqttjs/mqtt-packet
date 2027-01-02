@@ -3793,6 +3793,61 @@ testParseError('Invalid protocol version', Buffer.from([
   116, 101, 115, 116 // Client ID
 ]), {}, mqtt.parserErrorCodes.UNSUPPORTED_PROTOCOL_VERSION)
 
+// Protocol name and version must match: MQIsdp for 3.1, MQTT for 3.1.1 and 5.0.
+testParseError('Protocol ID does not match protocol version', Buffer.from([
+  16, 16,
+  0, 4,
+  77, 81, 84, 84, // Protocol ID 'MQTT'
+  3, // Protocol version 3.1
+  0, // Connect flags
+  0, 30, // Keepalive
+  0, 4, // Client ID length
+  116, 101, 115, 116 // Client ID 'test'
+]))
+
+testParseError('Protocol ID does not match protocol version', Buffer.from([
+  16, 18,
+  0, 6,
+  77, 81, 73, 115, 100, 112, // Protocol ID 'MQIsdp'
+  4, // Protocol version 3.1.1
+  0, // Connect flags
+  0, 30, // Keepalive
+  0, 4, // Client ID length
+  116, 101, 115, 116 // Client ID 'test'
+]))
+
+// A zero-length Client Identifier is invalid in 3.1 and when Clean Session is 0.
+testParseError('clientId must be supplied before 3.1.1', Buffer.from([
+  16, 14,
+  0, 6,
+  77, 81, 73, 115, 100, 112, // Protocol ID 'MQIsdp'
+  3, // Protocol version 3.1
+  2, // Connect flags: clean session
+  0, 30, // Keepalive
+  0, 0 // Client ID length
+]))
+
+testParseError('clientId must be given if cleanSession set to 0', Buffer.from([
+  16, 12,
+  0, 4,
+  77, 81, 84, 84, // Protocol ID 'MQTT'
+  4, // Protocol version 3.1.1
+  0, // Connect flags: clean session 0
+  0, 30, // Keepalive
+  0, 0 // Client ID length
+]))
+
+testParseError('clientId must be given if cleanSession set to 0', Buffer.from([
+  16, 13,
+  0, 4,
+  77, 81, 84, 84, // Protocol ID 'MQTT'
+  5, // Protocol version 5.0
+  0, // Connect flags: clean start 0
+  0, 30, // Keepalive
+  0, // Properties length
+  0, 0 // Client ID length
+]))
+
 // When a packet contains a string in the variable header and the
 // given string length of this exceeds the overall length of the packet that
 // was specified in the fixed header, parsing must fail.
